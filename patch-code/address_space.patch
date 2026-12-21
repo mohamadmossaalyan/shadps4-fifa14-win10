@@ -1,0 +1,82 @@
+diff --git a/src/core/address_space.cpp b/src/core/address_space.cpp
+index 10b0bc3..2c92ac8 100644
+--- a/src/core/address_space.cpp
++++ b/src/core/address_space.cpp
+@@ -1,6 +1,8 @@
+ // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#include <chrono>
++#include <cstdlib>
+ #include <map>
+ #include <span>
+ #include <vector>
+@@ -136,6 +138,17 @@ struct AddressSpace::Impl {
+         if (os_version_info.dwBuildNumber <= AffectedBuildNumber ||
+             sdk_ver >= Common::ElfInfo::FW_300) {
+             supported_user_max = 0x10000000000ULL;
++            if (sdk_ver < Common::ElfInfo::FW_300) {
++                // Custom: on old Windows use a tunable cap (default 8 TiB) instead of 1 TiB.
++                u64 cap_tib = 8;
++                if (const char* env = std::getenv("SHADPS4_USER_MAX_TIB")) {
++                    const u64 v = std::strtoull(env, nullptr, 10);
++                    if (v >= 1 && v <= 84) {
++                        cap_tib = v;
++                    }
++                }
++                supported_user_max = (cap_tib << 40) - 1;
++            }
+             // Only log the message if we're restricting the user max due to operating system.
+             // Since higher compiled SDK versions also get reduced max, we don't need to log there.
+             if (sdk_ver < Common::ElfInfo::FW_300) {
+@@ -146,6 +159,13 @@ struct AddressSpace::Impl {
+             }
+         }
+ 
++        const auto t_start = std::chrono::steady_clock::now();
++        const auto ms_since = [&] {
++            return std::chrono::duration_cast<std::chrono::milliseconds>(
++                       std::chrono::steady_clock::now() - t_start)
++                .count();
++        };
++        LOG_INFO(Core, "AddressSpace: user max {:#x}, scanning free regions", supported_user_max);
+         // Determine the free address ranges we can access.
+         VAddr next_addr = SYSTEM_MANAGED_MIN;
+         MEMORY_BASIC_INFORMATION info{};
+@@ -173,8 +193,12 @@ struct AddressSpace::Impl {
+             }
+         }
+ 
++        LOG_INFO(Core, "AddressSpace: scan done in {} ms, {} regions to reserve", ms_since(),
++                 regions.size());
+         // Reserve all detected free regions.
+         for (auto region : regions) {
++            LOG_INFO(Core, "AddressSpace: reserving {:#x} size {:#x} (t={} ms)", region.second.base,
++                     region.second.size, ms_since());
+             auto addr = static_cast<u8*>(VirtualAlloc2(
+                 process, reinterpret_cast<PVOID>(region.second.base), region.second.size,
+                 MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, NULL, 0));
+@@ -183,6 +207,7 @@ struct AddressSpace::Impl {
+                        Common::GetLastErrorMsg());
+         }
+ 
++        LOG_INFO(Core, "AddressSpace: reserve done (t={} ms)", ms_since());
+         // Set these constants to ensure code relying on them works.
+         // These do not fully encapsulate the state of the address space.
+         system_managed_base = reinterpret_cast<u8*>(regions.begin()->first);
+@@ -196,6 +221,7 @@ struct AddressSpace::Impl {
+         BackingSize += EmulatorSettings.GetExtraDmemInMBytes() * 1_MB +
+                        EmulatorSettings.GetExtraFmemInMBytes() * 1_MB;
+ 
++        LOG_INFO(Core, "AddressSpace: creating backing file mapping of {:#x} bytes", BackingSize);
+         // Allocate backing file that represents the total physical memory.
+         backing_handle = CreateFileMapping2(INVALID_HANDLE_VALUE, nullptr, FILE_MAP_ALL_ACCESS,
+                                             PAGE_EXECUTE_READWRITE, SEC_COMMIT, BackingSize,
+@@ -213,6 +239,7 @@ struct AddressSpace::Impl {
+             MapViewOfFile3(backing_handle, process, backing_base, 0, BackingSize,
+                            MEM_REPLACE_PLACEHOLDER, PAGE_EXECUTE_READWRITE, nullptr, 0);
+         ASSERT_MSG(ret == backing_base, "{}", Common::GetLastErrorMsg());
++        LOG_INFO(Core, "AddressSpace: backing map done (t={} ms)", ms_since());
+     }
+ 
+     ~Impl() {

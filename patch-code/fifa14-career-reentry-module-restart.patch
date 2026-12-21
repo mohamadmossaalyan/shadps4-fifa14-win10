@@ -1,0 +1,111 @@
+diff --git a/src/core/libraries/kernel/process.cpp b/src/core/libraries/kernel/process.cpp
+--- a/src/core/libraries/kernel/process.cpp
++++ b/src/core/libraries/kernel/process.cpp
+@@ -122,9 +122,10 @@
+ 
+ s32 PS4_SYSV_ABI sceKernelStopUnloadModule(s32 handle, u64 args, const void* argp, u32 flags,
+                                            const void* pOpt, s32* pRes) {
+-    LOG_ERROR(Lib_Kernel, "(STUBBED) handle = {:#x}", handle);
+-    if (pRes) {
+-        *pRes = 0;
++    LOG_INFO(Lib_Kernel, "called handle = {:#x}", handle);
++    auto* linker = Common::Singleton<Core::Linker>::Instance();
++    if (linker->StopAndUnloadModule(handle, args, argp, pRes) != 0) {
++        return ORBIS_KERNEL_ERROR_ESRCH;
+     }
+     return ORBIS_OK;
+ }
+diff --git a/src/core/linker.cpp b/src/core/linker.cpp
+--- a/src/core/linker.cpp
++++ b/src/core/linker.cpp
+@@ -258,6 +258,19 @@
+                                int* pRes) {
+     u32 handle = FindByName(path);
+     if (handle != -1) {
++        // A module that was stopped via sceKernelStopUnloadModule stays mapped
++        // (handles/relocations remain valid) but must run its init again when
++        // the game loads it a second time, e.g. FIFA 14 FootballCompEng on
++        // re-entering Career Mode. Returning the handle without restarting
++        // left the game with stale, already-freed career state and crashed.
++        auto* module = GetModule(handle);
++        if (module != nullptr && !module->started) {
++            auto* param = module->GetProcParam<OrbisProcParam*>();
++            const s32 ret = module->Start(args, argp, param);
++            if (pRes) {
++                *pRes = ret;
++            }
++        }
+         return handle;
+     }
+     handle = LoadModule(path, true);
+@@ -283,6 +296,19 @@
+     return handle;
+ }
+ 
++s32 Linker::StopAndUnloadModule(s32 handle, u64 args, const void* argp, int* pRes) {
++    auto* module = GetModule(handle);
++    if (module == nullptr) {
++        return -1;
++    }
++    void* param = module->FindByNid("KpDMrPHvt3Q");
++    const s32 ret = module->Stop(args, argp, param);
++    if (pRes) {
++        *pRes = ret;
++    }
++    return 0;
++}
++
+ Module* Linker::FindByAddress(VAddr address) {
+     for (auto& module : m_modules) {
+         const VAddr base = module->GetBaseAddress();
+diff --git a/src/core/linker.h b/src/core/linker.h
+--- a/src/core/linker.h
++++ b/src/core/linker.h
+@@ -154,6 +154,7 @@
+     s32 LoadModule(const std::filesystem::path& elf_name, bool is_dynamic = false);
+     s32 LoadAndStartModule(const std::filesystem::path& path, u64 args, const void* argp,
+                            int* pRes);
++    s32 StopAndUnloadModule(s32 handle, u64 args, const void* argp, int* pRes);
+     Module* FindByAddress(VAddr address);
+ 
+     void Relocate(Module* module);
+diff --git a/src/core/module.cpp b/src/core/module.cpp
+--- a/src/core/module.cpp
++++ b/src/core/module.cpp
+@@ -101,10 +101,24 @@
+ 
+ s32 Module::Start(u64 args, const void* argp, void* param) {
+     LOG_INFO(Core_Linker, "Module started : {}", name);
++    started = true;
+     const VAddr addr = dynamic_info.init_virtual_addr + GetBaseAddress();
+     return reinterpret_cast<EntryFunc>(addr)(args, argp, param);
+ }
+ 
++s32 Module::Stop(u64 args, const void* argp, void* param) {
++    if (!started) {
++        return 0;
++    }
++    started = false;
++    LOG_INFO(Core_Linker, "Module stopped : {}", name);
++    if (dynamic_info.fini_virtual_addr == 0) {
++        return 0;
++    }
++    const VAddr addr = dynamic_info.fini_virtual_addr + GetBaseAddress();
++    return reinterpret_cast<EntryFunc>(addr)(args, argp, param);
++}
++
+ void Module::LoadModuleToMemory(u32& max_tls_index) {
+     static constexpr size_t BlockAlign = 0x1000;
+     static constexpr u64 TrampolineSize = 8_MB;
+diff --git a/src/core/module.h b/src/core/module.h
+--- a/src/core/module.h
++++ b/src/core/module.h
+@@ -212,6 +212,8 @@
+     }
+ 
+     s32 Start(u64 args, const void* argp, void* param);
++    s32 Stop(u64 args, const void* argp, void* param);
++    bool started{};
+     void LoadModuleToMemory(u32& max_tls_index);
+     void LoadDynamicInfo();
+     void LoadSymbols();
