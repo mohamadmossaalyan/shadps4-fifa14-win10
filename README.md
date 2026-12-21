@@ -36,10 +36,13 @@ The equivalent source-level changes are also included for reference:
 
 ### Recommended per-game settings
 
+The exact per-game config this build was tested with is included in this repo as [`config/CUSA00128.json`](config/CUSA00128.json). Install it as described in [Step 3](#step-3--install-the-fifa-14-config-file) below. The important values in it are:
+
 - `resolution_scale=1.0`
 - `pipeline_cache_enabled=true`
 - `readbacks_mode=1` with `readback_linear_images_enabled=true` (turning readbacks off breaks the graphics on this build)
 - `inline_fetch_shader=false`
+- FSR and RCAS off, `present_mode=Immediate`
 
 Note: this exe is a third-party build and is not digitally signed.
 
@@ -60,19 +63,64 @@ The patch changes one place in `src/core/address_space.cpp`:
 
 The full patch is in [`address_space.patch`](address_space.patch).
 
-## Usage
+## How to use this build (step by step)
 
-1. Download the zip from the [Releases](https://github.com/mohamadmossaalyan/shadps4-fifa14-win10/releases) page and extract it.
-2. Install the game with your own dump, the same way as for normal shadPS4.
-3. Run `shadPS4.exe` and start FIFA 14 from it.
+You need three things: the **shadPS4 QtLauncher**, this build's **`shadPS4.exe`**, and your own legally obtained **FIFA 14 (CUSA00128)** dump. This repo does not include the game.
 
-The 8 TiB default is enough for FIFA 14. To try another limit, run from PowerShell in the emulator folder:
+### Step 1 — Install the QtLauncher
+
+1. Download the Windows QtLauncher (`shadPS4QtLauncher-win64-qt-...zip`) from the official [shadPS4 downloads](https://shadps4.net/) and extract it to a folder you own, for example `E:\shadPS4QtLauncher`. Do not put it in `Program Files`.
+2. Run `shadPS4QtLauncher.exe` once so it creates its data folder, then close it. Its data (settings, saves, logs) lives in `%AppData%\shadPS4` — that is `C:\Users\<your username>\AppData\Roaming\shadPS4`.
+
+### Step 2 — Put this build into the emulator
+
+The release zip from this repo contains only the emulator core, `shadPS4.exe` — it is not a full emulator package, so it goes inside/ next to the QtLauncher:
+
+1. Download `shadPS4-fifa14-win10-v1.1.zip` from the [Releases](https://github.com/mohamadmossaalyan/shadps4-fifa14-win10/releases) page and extract it.
+2. Inside your QtLauncher folder, create a subfolder for this build, for example `shadPS4-fifa14-win10`, and copy the extracted `shadPS4.exe` into it. Your layout should look like:
+
+   ```text
+   E:\shadPS4QtLauncher\
+       shadPS4QtLauncher.exe
+       shadPS4-fifa14-win10\
+           shadPS4.exe        <- this build
+   ```
+
+   If you already have a `shadPS4.exe` from a previous build in that subfolder, rename the old one first (for example to `shadPS4.exe.bak`) so you can go back, then copy the new one in with the exact name `shadPS4.exe`.
+3. Open `shadPS4QtLauncher.exe`, open the **Version Manager**, and point it at / select the `shadPS4.exe` from the subfolder you just created, so the launcher starts FIFA 14 with this build and not with a downloaded official build. Make sure this version is the selected/active one before launching the game.
+4. Add your FIFA 14 folder in the launcher the normal shadPS4 way (Settings → Paths → Game Folders, pointing at the folder that contains the `CUSA00128` game folder), so FIFA 14 appears in the game list.
+
+Do not use the official shadPS4 build or the original fork build on Windows 10 for this game. They keep the 1 TiB limit and crash the same way.
+
+### Step 3 — Install the FIFA 14 config file
+
+This repo includes the exact per-game settings file this build was tested with: [`config/CUSA00128.json`](config/CUSA00128.json). To use the same settings:
+
+1. Close the game and the QtLauncher completely (the emulator can overwrite the config when it exits).
+2. Download `CUSA00128.json` from the `config` folder of this repo (open the file on GitHub and use the download button, or clone/download the repo zip).
+3. Press `Win + R`, type `%AppData%\shadPS4\custom_configs` and press Enter. This opens `C:\Users\<your username>\AppData\Roaming\shadPS4\custom_configs`. If the `custom_configs` folder does not exist, create it inside `%AppData%\shadPS4`.
+4. If a `CUSA00128.json` already exists there, rename it to `CUSA00128.json.bak` first so you can restore your old settings.
+5. Copy the downloaded `CUSA00128.json` into that folder. The file name must stay exactly `CUSA00128.json` — that is how shadPS4 knows these settings belong to FIFA 14.
+6. Open the QtLauncher and start FIFA 14. The settings are picked up automatically; you do not need to select anything in the launcher.
+
+Notes about this config:
+
+- `resolution_scale` is `1.0` (native 1920×1080). This build honors that setting, so raising it to `1.5` renders at 2880×1620 and makes cutscenes slow.
+- `readbacks_mode=1` and `readback_linear_images_enabled=true` must stay on. Turning readbacks off breaks the graphics on this build (black scenes / floating blocks).
+- `pipeline_cache_enabled=true`, FSR/RCAS off, `inline_fetch_shader=false`, `present_mode=Immediate`.
+- The window size in the file is 1280×720 windowed; change it in the launcher settings if you want fullscreen or another size. Changing settings in the launcher afterwards will rewrite this file, which is fine.
+
+### Step 4 — Play
+
+1. Open `shadPS4QtLauncher.exe`.
+2. Make sure the version from Step 2 is the selected one.
+3. Double-click FIFA 14 in the game list.
+
+The 8 TiB address-space default is enough for FIFA 14. To try another limit, run the core directly from PowerShell in the build folder:
 
 ```powershell
 $env:SHADPS4_USER_MAX_TIB=12; .\shadPS4.exe -g <path to the game>
 ```
-
-Do not use the official shadPS4 build or the original fork build on Windows 10 for this game. They keep the 1 TiB limit and crash the same way.
 
 ## Source reference (v1.0 build)
 
